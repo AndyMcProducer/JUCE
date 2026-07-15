@@ -173,6 +173,15 @@ public:
         [[nodiscard]] Options withUserAgent (String ua) const                  { return withMember (*this, &Options::userAgent, std::move (ua)); }
 
         //==============================================================================
+        /** Allows WebView2 camera and microphone permission requests for a specific HTTPS origin.
+            Other permission kinds and origins remain under the browser default policy.
+        */
+        [[nodiscard]] Options withAutoAllowMediaPermissionsForOrigin (String origin) const
+        {
+            return withMember (*this, &Options::autoAllowMediaPermissionsOrigin, std::move (origin));
+        }
+
+        //==============================================================================
         /** Options specific to the WebView2 backend. These options will be ignored
             if another backend is used.
         */
@@ -415,6 +424,7 @@ public:
         auto        getBackend() const noexcept                          { return browserBackend; }
         auto        keepsPageLoadedWhenBrowserIsHidden() const noexcept  { return keepPageLoadedWhenBrowserIsHidden; }
         auto        getUserAgent() const                                 { return userAgent; }
+        auto        getAutoAllowMediaPermissionsOrigin() const           { return autoAllowMediaPermissionsOrigin; }
         auto        getWinWebView2BackendOptions() const                 { return winWebView2; }
         auto        getAppleWkWebViewOptions() const                     { return appleWkWebView; }
         auto        getNativeIntegrationsEnabled() const                 { return enableNativeIntegration; }
@@ -432,6 +442,7 @@ public:
         bool keepPageLoadedWhenBrowserIsHidden = false;
         bool enableNativeIntegration = false;
         String userAgent;
+        String autoAllowMediaPermissionsOrigin;
         WinWebView2 winWebView2;
         AppleWkWebView appleWkWebView;
         std::map<Identifier, NativeFunction> nativeFunctions;

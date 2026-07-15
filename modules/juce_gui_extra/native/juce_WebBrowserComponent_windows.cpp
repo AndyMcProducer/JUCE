@@ -391,6 +391,13 @@ private:
 
 using namespace Microsoft::WRL;
 
+static void logP2PDawWebView2Startup (const String& message)
+{
+    File::getSpecialLocation (File::tempDirectory)
+        .getChildFile ("p2pdaw_webview2_debug.log")
+        .appendText (Time::getCurrentTime().toISO8601 (true) + " " + message + "\n");
+}
+
 static std::vector<HWND> getDirectChildWindows (HWND hwnd)
 {
     std::vector<HWND> result;
@@ -651,10 +658,17 @@ public:
             result.loaderHandle = WebViewHandle::LibraryRef (LoadLibraryA (dllPath.toUTF8()), &::FreeLibrary);
 
             if (result.loaderHandle == nullptr)
+            {
+                logP2PDawWebView2Startup ("LoadLibrary failed path=" + dllPath + " error=" + String ((int) GetLastError()));
                 return nullptr;
+            }
 
-            return (CreateWebViewEnvironmentWithOptionsFunc) GetProcAddress (result.loaderHandle.get(),
-                                                                             "CreateCoreWebView2EnvironmentWithOptions");
+            auto* proc = (CreateWebViewEnvironmentWithOptionsFunc) GetProcAddress (result.loaderHandle.get(),
+                                                                                   "CreateCoreWebView2EnvironmentWithOptions");
+            if (proc == nullptr)
+                logP2PDawWebView2Startup ("GetProcAddress failed path=" + dllPath + " error=" + String ((int) GetLastError()));
+
+            return proc;
            #endif
         }();
 
@@ -676,7 +690,19 @@ public:
                 }).Get());
 
         if (! SUCCEEDED (hr))
+        {
+            logP2PDawWebView2Startup ("CreateCoreWebView2EnvironmentWithOptions failed dll=" + dllPath
+                                      + " userData=" + userDataFolder
+                                      + " hr=0x" + String::toHexString ((int64) (uint32) hr));
             return {};
+        }
+
+        if (result.environment == nullptr)
+            logP2PDawWebView2Startup ("CreateCoreWebView2EnvironmentWithOptions returned success but environment was null dll=" + dllPath
+                                      + " userData=" + userDataFolder);
+        else
+            logP2PDawWebView2Startup ("CreateCoreWebView2EnvironmentWithOptions succeeded dll=" + dllPath
+                                      + " userData=" + userDataFolder);
 
         return result;
     }
@@ -785,6 +811,27 @@ private:
                     owner.windowCloseRequest();
                     return S_OK;
                 }).Get(), &windowCloseRequestedToken);
+
+            webView->add_PermissionRequested (Callback<ICoreWebView2PermissionRequestedEventHandler> (
+                [this] (ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) -> HRESULT
+                {
+                    const auto allowedOrigin = preferences.getAutoAllowMediaPermissionsOrigin();
+                    if (allowedOrigin.isEmpty() || args == nullptr)
+                        return S_OK;
+
+                    const auto uriString = getUriStringFromArgs (args);
+                    if (! uriString.startsWithIgnoreCase (allowedOrigin))
+                        return S_OK;
+
+                    COREWEBVIEW2_PERMISSION_KIND kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+                    if (FAILED (args->get_PermissionKind (&kind)))
+                        return S_OK;
+
+                    if (kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA || kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE)
+                        args->put_State (COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+
+                    return S_OK;
+                }).Get(), &permissionRequestedToken);
 
             webView->add_NavigationCompleted (Callback<ICoreWebView2NavigationCompletedEventHandler> (
                 [this] (ICoreWebView2* sender, ICoreWebView2NavigationCompletedEventArgs* args) -> HRESULT
@@ -979,6 +1026,9 @@ private:
 
             if (navigationCompletedToken.value != 0)
                 webView->remove_NavigationCompleted (navigationCompletedToken);
+
+            if (permissionRequestedToken.value != 0)
+                webView->remove_PermissionRequested (permissionRequestedToken);
 
             if (webResourceRequestedToken.value != 0)
             {
@@ -1208,6 +1258,7 @@ private:
                            newWindowRequestedToken   { 0 },
                            windowCloseRequestedToken { 0 },
                            navigationCompletedToken  { 0 },
+                           permissionRequestedToken  { 0 },
                            webResourceRequestedToken { 0 },
                            moveFocusRequestedToken   { 0 },
                            webMessageReceivedToken   { 0 };
